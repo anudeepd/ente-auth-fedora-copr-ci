@@ -26,7 +26,7 @@
 %undefine __brp_add_determinism
 
 Name:           enteauth
-Version:        4.4.25
+Version:        4.4.27
 Release:        %autorelease
 Summary:        2FA app with free end-to-end encrypted backup and sync
 License:        AGPL-3.0-or-later
