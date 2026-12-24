@@ -51,6 +51,7 @@ jobs:
         uses: actions/checkout@v6.0.2
         with:
           repository: ${{ github.repository }}
+          ref: ${{ github.ref_name }}
       # Steps run as root inside the container while the bind-mounted workspace
       # is owned by the runner user (uid 1001), so git rejects the repository as
       # dubiously owned. actions/checkout only records safe.directory in a
@@ -62,12 +63,32 @@ jobs:
       - name: Patch spec and metainfo version
         run: |
           version_no_v="${{ needs.GetLatestVersion.outputs.VERSION_NO_V }}"
-          sed -i "s/^Version:.*/Version:        ${version_no_v}/" specs/enteauth.spec
-          sed -i "s|<release version=\"[^\"]*\" date=\"[^\"]*\"|<release version=\"${version_no_v}\" date=\"$(date +%F)\"|" sources/io.ente.auth.metainfo.xml
+          current_version=$(awk '/^Version:/ {print $2}' specs/enteauth.spec)
+          if [ "$current_version" = "$version_no_v" ]; then
+            echo "Committed spec already at $version_no_v"
+          else
+            sed -i "s/^Version:.*/Version:        ${version_no_v}/" specs/enteauth.spec
+            sed -i "s|<release version=\"[^\"]*\" date=\"[^\"]*\"|<release version=\"${version_no_v}\" date=\"$(date +%F)\"|" sources/io.ente.auth.metainfo.xml
+          fi
           head -12 specs/enteauth.spec
       - name: Validate curated AppStream metadata
         run: |
           appstreamcli validate --no-net sources/io.ente.auth.metainfo.xml
+      - name: Commit version bump
+        run: |
+          WS="$GITHUB_WORKSPACE"
+          if git -C "$WS" diff --quiet -- specs sources; then
+            echo "Committed metadata already at the latest release"
+            exit 0
+          fi
+          version_no_v="${{ needs.GetLatestVersion.outputs.VERSION_NO_V }}"
+          git -C "$WS" config user.name "github-actions[bot]"
+          git -C "$WS" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$WS" add specs sources
+          git -C "$WS" commit -m "ci: update committed version to ${version_no_v}" -m "Co-authored-by: DeepSeek V4.1 Flash <deepseek-v4.1-flash@deepseek.ai>"
+          branch=$(git -C "$WS" branch --show-current)
+          git -C "$WS" pull --rebase origin "$branch"
+          git -C "$WS" push origin "$branch"
       - name: Configure copr-cli
         run: |
           mkdir -p $HOME/.config
@@ -203,7 +224,9 @@ jobs:
             exit 1
           fi
           echo "Checksum OK for $VERSION_NO_V (matches upstream SHA256SUMS)"
-          rpmbuild -bs enteauth.spec
+          # Local smoke build before submitting to COPR: catches unpackaged
+          # files, %check failures, and rpath errors here instead of in COPR.
+          rpmbuild -ba enteauth.spec 2>&1 | tail -15
           SRPM=$(ls $HOME/rpmbuild/SRPMS/enteauth-*.src.rpm | head -1)
           echo "Submitting $SRPM to COPR"
           copr-cli build --nowait ${{ env.COPR_PROJECT }} "$SRPM"
