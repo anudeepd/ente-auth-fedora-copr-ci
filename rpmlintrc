@@ -3,9 +3,9 @@
 addFilter("no-manual-page-for-binary")
 addFilter("no-documentation")
 # /usr/bin/enteauth is a symlink to the true ELF in /usr/share/enteauth.
-# (An older rpmlint flagged the desktop-file/binary mismatch as
-# desktopfile-without-binary; rpmlint 2.8.0 no longer fires it, and an
-# unused filter is itself an error, so no filter is kept for it.)
+# rpmlint only matches regular files against the desktop Exec= value, so the
+# desktop-file/binary pairing needs this carve-out.
+addFilter("desktopfile-without-binary")
 
 # The prebuilt upstream binaries carry .symtab (unstripped) by design; see
 # the rationale next to %global debug_package %{nil} in specs/enteauth.spec.
